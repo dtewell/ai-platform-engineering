@@ -4,9 +4,9 @@ kubectl = "latest"
 helm = "latest"
 
 # Phase 2: Spec-driven agent & Score workload pipeline (uncomment when starting Phase 2)
-# python = "3.12"
-# uv = "latest"
-# "github:score-spec/score-k8s" = "latest"
+python = "3.12"
+uv = "latest"
+"github:score-spec/score-k8s" = "latest"
 
 # Phase 3: Policy guardrails (uncomment when starting Phase 3)
 # kyverno = "latest"

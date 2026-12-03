@@ -1,0 +1,320 @@
+openapi: 3.1.0
+info:
+  title: Article Review Inbox API
+  version: 0.1.0
+  description: Local-only, single-reader API. Article content is untrusted.
+servers:
+  - url: /
+paths:
+  /interests:
+    get:
+      operationId: getInterests
+      responses:
+        '200':
+          description: Saved interests, possibly empty.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interests'
+    put:
+      operationId: replaceInterests
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Interests'
+      responses:
+        '200':
+          description: Updated interests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Interests'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+  /articles:
+    get:
+      operationId: listArticles
+      parameters:
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/ReviewStatus'
+        - in: query
+          name: q
+          description: Search title, submitted URL, summary, and tags.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Matching articles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Article'
+    post:
+      operationId: submitArticle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Public HTTP(S) URL; fragment is retained for display.
+      responses:
+        '202':
+          description: Accepted for processing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Article'
+        '200':
+          description: Already submitted; existing article returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Article'
+        '409':
+          description: No saved interests; save at least one before submission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+  /articles/{articleId}:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    get:
+      operationId: getArticle
+      responses:
+        '200':
+          description: Article or resolved winner for a duplicate alias.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Article'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateArticle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleUpdate'
+      responses:
+        '200':
+          description: Updated article.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Article'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Review-specific edits require a completed review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+    delete:
+      operationId: deleteArticle
+      description: The UI confirms deletion before invoking this operation.
+      responses:
+        '204':
+          description: Article and locally stored review data deleted.
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /articles/{articleId}/retry:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    post:
+      operationId: retryArticle
+      responses:
+        '202':
+          description: Failed article accepted for manual retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Article'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Article is not failed or no saved interests exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  parameters:
+    ArticleId:
+      in: path
+      name: articleId
+      required: true
+      schema:
+        type: string
+  responses:
+    InvalidInput:
+      description: Invalid input, URL, or non-public destination.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: No such article.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+          description: Reader-safe reason; no raw provider response.
+    Interests:
+      type: object
+      additionalProperties: false
+      required: [interests]
+      properties:
+        interests:
+          type: array
+          items:
+            type: string
+            minLength: 1
+    ReviewStatus:
+      type: string
+      enum: [unread, keep, skip]
+    Score:
+      type: integer
+      minimum: 1
+      maximum: 5
+    ArticleUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        reviewStatus:
+          $ref: '#/components/schemas/ReviewStatus'
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        scoreOverride:
+          anyOf:
+            - $ref: '#/components/schemas/Score'
+            - type: 'null'
+    Review:
+      type: object
+      required: [summary, tags, suggestedScore, rationale, scoreOverride, truncated]
+      properties:
+        summary:
+          type: string
+          description: One to three sentences.
+        tags:
+          type: array
+          items:
+            type: string
+        suggestedScore:
+          $ref: '#/components/schemas/Score'
+        rationale:
+          type: string
+        scoreOverride:
+          anyOf:
+            - $ref: '#/components/schemas/Score'
+            - type: 'null'
+        truncated:
+          type: boolean
+    Article:
+      type: object
+      required:
+        - id
+        - submittedUrl
+        - finalUrl
+        - title
+        - author
+        - publishedAt
+        - createdAt
+        - updatedAt
+        - reviewStatus
+        - processingStatus
+        - review
+        - failure
+      properties:
+        id:
+          type: string
+        submittedUrl:
+          type: string
+          format: uri
+        finalUrl:
+          type: [string, 'null']
+        title:
+          type: [string, 'null']
+        author:
+          type: [string, 'null']
+        publishedAt:
+          type: [string, 'null']
+          description: Source date when available.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        reviewStatus:
+          $ref: '#/components/schemas/ReviewStatus'
+        processingStatus:
+          type: string
+          enum: [processing, completed, failed]
+        review:
+          anyOf:
+            - $ref: '#/components/schemas/Review'
+            - type: 'null'
+        failure:
+          anyOf:
+            - $ref: '#/components/schemas/Error'
+            - type: 'null'
+      oneOf:
+        - properties:
+            processingStatus:
+              const: processing
+            review:
+              type: 'null'
+            failure:
+              type: 'null'
+        - properties:
+            processingStatus:
+              const: completed
+            review:
+              $ref: '#/components/schemas/Review'
+            failure:
+              type: 'null'
+        - properties:
+            processingStatus:
+              const: failed
+            review:
+              type: 'null'
+            failure:
+              $ref: '#/components/schemas/Error'
