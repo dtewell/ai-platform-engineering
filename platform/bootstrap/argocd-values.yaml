@@ -1,0 +1,56 @@
+# Trimmed single-replica Argo CD values for an 8 GB workstation (~350-450 MB RAM).
+# Keeps only the 4 core components: server, application-controller, repo-server, redis.
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+applicationSet:
+  enabled: false
+
+configs:
+  params:
+    # Serve plain HTTP behind local port-forward / Gateway API (no self-signed TLS loops)
+    server.insecure: true
+  cm:
+    # Fast local reconciliation fallback (30s vs default 3m); webhooks will make syncs instant
+    timeout.reconciliation: "30s"
+
+# Sensible local memory bounds so no single pod runs away on an 8 GB Mac
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+server:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+repoServer:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 384Mi
+
+redis:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
