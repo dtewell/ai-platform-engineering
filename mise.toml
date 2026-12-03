@@ -1,0 +1,42 @@
+[tools]
+# Phase 1: Local Kubernetes (OrbStack built-in K8s) & GitOps foundation
+kubectl = "latest"
+helm = "latest"
+
+# Phase 2: Spec-driven agent & Score workload pipeline (uncomment when starting Phase 2)
+# python = "3.12"
+# uv = "latest"
+# "github:score-spec/score-k8s" = "latest"
+
+# Phase 3: Policy guardrails (uncomment when starting Phase 3)
+# kyverno = "latest"
+
+[env]
+KUBE_CONTEXT = "orbstack"
+# Phase 2: uncomment once you create a gitignored .env.local for cloud LLM / Gitea tokens
+# _.file = ".env.local"
+
+[tasks.status]
+description = "Check CLI tools, OrbStack runtime, and Kubernetes cluster status"
+run = """
+set -euo pipefail
+
+echo "=== CLI Versions ==="
+kubectl version --client
+helm version --short
+
+echo ""
+echo "=== OrbStack / Docker Runtime ==="
+docker info --format 'Server={{.ServerVersion}} | CPUs={{.NCPU}} | Mem={{.MemTotal}}'
+
+echo ""
+echo "=== Kubernetes Cluster (${KUBE_CONTEXT}) ==="
+if kubectl cluster-info --context "${KUBE_CONTEXT}" >/dev/null 2>&1; then
+  kubectl get nodes -o wide --context "${KUBE_CONTEXT}"
+  echo ""
+  echo "=== Namespaces ==="
+  kubectl get namespaces --context "${KUBE_CONTEXT}"
+else
+  echo "OrbStack Kubernetes is not running yet. Enable it in OrbStack Settings -> Kubernetes."
+fi
+"""
