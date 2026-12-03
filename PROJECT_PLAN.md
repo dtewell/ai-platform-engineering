@@ -8,7 +8,7 @@
 1. **Strict Separation of Concerns:** Decouple developer workload intent (`score.yaml`), platform orchestration (Kratix), GitOps state reconciliation (Argo CD), and agent business logic (Strands Agents).
 2. **Spec-First Enforcement:** Treat specifications (OpenAPI, JSON Schema, Score, and Markdown behavioral specs) as the source of truth, backed by automated codegen/contract tests to prevent drift during AI-assisted development.
 3. **Agent-Accessible Platform:** Prioritize API and **Model Context Protocol (MCP)** interfaces over heavy web portals so both human developers and AI agents can interact with platform capabilities programmatically.
-4. **GitOps-Only Mutation Boundary:** Keep cluster-facing MCP tools strictly **read-only** (no direct `kubectl apply` and no `secrets` read access). Any agent-proposed infrastructure or workload change goes through a Git pull request reconciled by Argo CD.
+4. **GitOps-Only Mutation Boundary:** The article-review agent has no Kubernetes write access and cannot read Secrets. Any infrastructure or workload change goes through a Git pull request reconciled by Argo CD.
 5. **Local Resource Efficiency (8 GB Workstation):** Keep the entire Kubernetes + platform stack under **~2.5 GB RAM** using OrbStack's built-in Kubernetes, lightweight single-replica components, and cloud LLM inference (0 MB local model RAM).
 
 ---
@@ -24,7 +24,7 @@
 | **Spec-Driven Layer** | **OpenAPI 3.1 + Score (`score.dev`) + `/specs`** | Markdown behavioral specs paired with machine-readable OpenAPI contracts, Pydantic codegen/contract tests, and `score.yaml` workload definitions. |
 | **AI & Agent Runtime** | **AWS Strands Agents SDK (Python)** | Lightweight, code-first agent framework with native MCP support, built-in OpenTelemetry instrumentation, and strict iteration/timeout guardrails. |
 | **Model Inference** | **Cloud API (Anthropic / Bedrock / Gemini)** | Zero local RAM footprint and high-reliability multi-step MCP tool calling (avoids 5 GB+ local model overhead on an 8 GB Mac). |
-| **Tooling Interface** | **Model Context Protocol (MCP)** | Standardized tool layer using **Streamable HTTP** transport (`FastMCP`) for pod-to-pod communication, exposing read-only cluster diagnostics and Git PR workflows. |
+| **Tooling Interface** | **Model Context Protocol (MCP)** | Standardized tool layer using **Streamable HTTP** transport (`FastMCP`) for pod-to-pod communication, exposing safe article retrieval and extraction to the review agent. |
 | **GitOps & Delivery** | **Trimmed Argo CD + `score-k8s`** | Automated reconciliation of `score-k8s` generated manifests and platform resources from in-cluster Gitea (Dex & Notifications disabled for low RAM). |
 | **Observability** | **Jaeger v2 All-in-One** | Native OTLP (gRPC/HTTP) trace ingestion and distributed tracing UI (~120 MB RAM) to inspect Strands LLM calls, latency, and MCP tool spans. |
 | **Platform Orchestration** | **Kratix + `cert-manager`** *(Phase 3)* | Co-located single-cluster Kratix installation (`cert-manager` required for webhooks) packaging infrastructure (Redis `AgentMemory`) as self-service **Promises**. |
@@ -46,13 +46,13 @@ ai-platform-engineering/
 │   ├── agents/                 # Agent behavioral specs, prompt contracts, evals.yaml
 │   └── api/                    # OpenAPI 3.1 & MCP tool JSON schemas
 ├── apps/
-│   ├── orchestrator-agent/     # Strands Agents Python service
+│   ├── article-review-service/ # FastAPI inbox/API, persistence, and Strands review orchestration
 │   │   ├── src/
 │   │   ├── tests/
 │   │   ├── Dockerfile
 │   │   ├── .score-k8s/         # Isolated Score state & patch templates
 │   │   └── score.yaml          # Developer workload specification
-│   └── mcp-platform-server/    # Custom FastMCP (Streamable HTTP) server
+│   └── article-content-mcp/    # FastMCP article retrieval/extraction tools (Streamable HTTP)
 │       ├── src/
 │       ├── tests/
 │       ├── Dockerfile
@@ -92,26 +92,36 @@ ai-platform-engineering/
 
 ---
 
-### Phase 2: Spec-Driven Agent & Score Workload Pipeline
-**Objective:** Build an AI-native service using Spec-Driven Development, AWS Strands Agents, Streamable HTTP MCP, and `score.dev`.
+### Phase 2: Article Review Inbox & Score Workload Pipeline
+**Objective:** Build a personal inbox that accepts article URLs, suggests useful classifications and summaries, and lets a human decide what to read or keep. Use Spec-Driven Development, AWS Strands Agents, Streamable HTTP MCP, and `score.dev`.
+
+**Spec-Driven Development workflow:** Agree on requirements and acceptance cases first; define the OpenAPI and agent behavior contracts before implementation; generate or validate models and tests from those contracts; then implement a small vertical slice against them. Any behavior change updates its spec and acceptance tests in the same change before the implementation is revised.
 
 * **Tasks:**
   1. **Author & Enforce Specifications (`/specs`):**
-     * Define an OpenAPI 3.1 spec (`specs/api/`) for a task/incident triage API and generate or contract-test Pydantic models against it.
-     * Define a behavioral spec (`specs/agents/`) for a **Triage Agent** (inputs, allowed MCP tools, max iterations/timeouts, indirect prompt-injection guardrails, and failure modes).
-  2. **Build MCP Tool Server (`apps/mcp-platform-server`):**
-     * Implement a Python `FastMCP` server using **Streamable HTTP** transport exposing read-only Kubernetes diagnostics (pod logs, events, deployment status) and read-only Gitea repository status.
-     * Define a dedicated least-privilege `ServiceAccount` + `ClusterRole` (`get`/`list` only on pods, `pods/log`, events, deployments — explicitly **no** access to `secrets`).
-  3. **Build Strands Agent Service (`apps/orchestrator-agent`):**
-     * Implement the agent using the **Strands Agents SDK**, connected to `mcp-platform-server` over Streamable HTTP with `max_iterations` and timeout limits, exporting OTLP traces to Jaeger v2.
-     * Configure cloud model provider credentials (Anthropic / Bedrock / Gemini) via out-of-band K8s Secrets loaded from a gitignored `.env.local`.
+     * Define acceptance criteria and an OpenAPI 3.1 contract (`specs/api/`) for submitting article URLs, listing/filtering the inbox, viewing an article, and updating its review status or suggested labels.
+     * Define an article record with canonical URL, source metadata, summary, suggested tags, relevance score and rationale, review status, and timestamps. Do not retain full article bodies.
+     * Define a behavioral spec (`specs/agents/`) for classification, uncertainty handling, allowed tools, iteration/time limits, and defenses against instructions embedded in article content.
+     * Add deterministic evaluation cases for relevant and irrelevant articles, duplicate URLs, extraction failures, and prompt-injection text in page content.
+     * Generate or validate Pydantic models and API contract tests from the OpenAPI document; make spec and generated-artifact drift a CI failure.
+  2. **Build Article Content MCP Server (`apps/article-content-mcp`):**
+     * Implement a Python `FastMCP` server using **Streamable HTTP** with a narrowly scoped `fetch_article` tool that retrieves public article content and returns normalized text plus source metadata.
+     * Restrict retrieval to HTTP(S), reject loopback/private or otherwise non-public destinations, recheck destinations after redirects, and enforce redirect, response-size, and timeout limits.
+     * Treat retrieved page content as untrusted data. The MCP server has no Kubernetes permissions and cannot update inbox records or trigger other tools.
+  3. **Build Article Review Service (`apps/article-review-service`):**
+     * Implement a lightweight API and inbox UI with the **Strands Agents SDK** orchestrating article retrieval and classification through the MCP server. Expose submission, filtering, and human review actions.
+     * Persist article metadata, summaries, suggested labels, and review decisions in a single-replica local store; do not persist the full source text. Deduplicate by canonical URL.
+     * Keep classification suggestions reviewable and editable; the agent must not publish, email, or otherwise act on articles automatically.
+     * Export OTLP traces for URL ingestion, model calls, and MCP tool calls to Jaeger v2. Configure cloud model credentials out-of-band via a gitignored `.env.local` and Kubernetes Secret.
   4. **Adopt Score (`score.yaml`):**
-     * Write isolated `score.yaml` files for both services declaring pinned container images (e.g., `orchestrator-agent:0.1.0`), environment variables, Gateway API `route` resources, and resource requests/limits.
+     * Write isolated `score.yaml` files for both services declaring pinned container images, environment variables, Gateway API `route` resources, and resource requests/limits.
      * Add `score-k8s` patch templates for standard labels (`owner`, `cost-center`) and non-root security contexts so manifests are policy-ready before Phase 3.
      * Add a `mise` task running `score-k8s generate` into `gitops/apps/` and pushing to local Gitea to trigger Argo CD deployment.
 * **Milestone / Exit Criteria:**
-  * Sending a prompt to the triage API triggers MCP tool calls over Streamable HTTP against the local cluster.
-  * End-to-end execution traces (LLM latency, token counts, MCP tool invocations) appear in Jaeger v2.
+  * Submitting a public article URL creates an inbox item with source metadata, a concise summary, suggested labels, and a relevance rationale.
+  * A human can change the suggested labels and move the article between review states; the agent performs no automatic publishing or external actions.
+  * Unsafe URLs and pages containing prompt-injection attempts are handled safely, with focused tests covering these cases.
+  * End-to-end traces (LLM latency, token counts, article-fetch and MCP tool invocations) appear in Jaeger v2.
   * Updating `score.yaml` and running the generate/push task updates the running Kubernetes deployment via Argo CD.
 
 ---
@@ -123,18 +133,18 @@ ai-platform-engineering/
   1. **Install `cert-manager` & Single-Cluster Kratix:**
      * Deploy `cert-manager` via Argo CD (prerequisite for Kratix webhooks).
      * Deploy Kratix in co-located single-cluster mode (Platform + Worker `Destination` on the OrbStack cluster), configured with a `GitStateStore` writing to `gitops/platform/kratix-output/` in local Gitea, reconciled by a dedicated Argo CD `Application`.
-  2. **Build an "Agent Memory" Kratix Promise & Score Provisioner:**
+  2. **Build an Optional "Agent Memory" Kratix Promise & Score Provisioner:**
      * Package **Redis** (~30 MB RAM) as a Kratix Promise (`agent-memory.platform.local`), building its workflow pipeline image locally into OrbStack's image daemon with a pinned tag.
-     * Write a **custom `score-k8s` template provisioner** (`platform/score-provisioners/`) that translates a `score.yaml` `agent-memory` resource request into a Kratix `AgentMemory` CR and wires the provisioned Secret back into the Strands Agent workload.
+     * Write a **custom `score-k8s` template provisioner** (`platform/score-provisioners/`) that translates a `score.yaml` `agent-memory` resource request into a Kratix `AgentMemory` CR. This is a separate platform-learning exercise, not a dependency of the article inbox's local persistent store.
   3. **Enforce Guardrails with Trimmed Kyverno:**
      * Deploy Kyverno (single-replica admission/background controllers) with policies blocking `:latest` image tags, requiring CPU/memory limits, enforcing non-root containers, and requiring `owner`/`cost-center` labels.
-  4. **Agentic Platform Operations (MCP + Kratix via GitOps PRs):**
-     * Expose read-only Kratix Promise/resource status and a Gitea **create pull request** tool in `mcp-platform-server`.
-     * Allow the agent to inspect Promise health and propose new resource requests or remediations strictly via Gitea PRs (human-approved before Argo CD merges and syncs).
+  4. **Preserve the GitOps-Only Mutation Boundary:**
+     * Verify the article-review services have no Kubernetes write permissions and cannot read Kubernetes Secrets.
+     * Require human-reviewed Git changes for workload and infrastructure updates; Argo CD remains the only cluster reconciliation path.
 * **Milestone / Exit Criteria:**
   * Applying a 10-line `AgentMemory` CR (or declaring it in `score.yaml`) triggers Kratix to render manifests to `gitops/platform/kratix-output/`, which Argo CD reconciles into a running Redis pod, Service, and Secret.
   * Non-compliant manifests (e.g., `:latest` tag or missing resource limits) are rejected by Kyverno admission webhooks.
-  * Asking the agent to provision a new memory store opens a well-formed PR in local Gitea without granting the agent cluster-write RBAC.
+  * Article-review services have no cluster-write RBAC, and workload changes reach the cluster only through the Gitea-to-Argo CD GitOps path.
 
 ---
 
@@ -143,15 +153,16 @@ ai-platform-engineering/
 Clearly separate **stateless CI checks** (`.github/workflows/`) from **live cluster drills** (local `mise` tasks):
 
 1. **Contract, Spec & Policy Validation (Pre-Commit / GitHub Actions CI):**
-   * Lint OpenAPI specs with **Spectral** and validate implementation conformance via Pydantic codegen or **Schemathesis** contract tests.
+   * Lint OpenAPI specs with **Spectral**, generate or validate Pydantic models from the contract, and run **Schemathesis** or equivalent API contract tests against the implementation.
+   * Fail CI when generated artifacts are stale or implementation behavior diverges from the OpenAPI or agent acceptance specs.
    * Validate `score.yaml` files by running `score-k8s generate` (and optional Score JSON Schema validation) in CI.
    * Run `kyverno apply` CLI dry-runs against all rendered manifests in `gitops/` before merging.
 2. **Agent Behavioral & Security Evals (Mocked MCP Fixtures in CI):**
-   * Maintain test scenarios in `specs/agents/evals.yaml` executed against a **mocked MCP server** with deterministic cluster state fixtures (fast, repeatable, no live cluster needed).
-   * Assert on **tool-call trajectories** via OpenTelemetry spans / Strands hooks (e.g., *"Given a `CrashLoopBackOff` fixture, the agent invokes `get_pod_events` and `get_pod_logs` before proposing a remediation"*) with pass-rate thresholds rather than brittle string matching.
-   * Include an **indirect prompt-injection eval** where untrusted pod logs contain malicious instructions attempting to trigger unauthorized tool calls or PR creation.
+   * Maintain scenarios in `specs/agents/evals.yaml` and run them against a **mocked article-content MCP server** with deterministic article fixtures.
+   * Assert on classification quality, output-schema validity, uncertainty handling, and allowed tool-call trajectories (for example, relevant articles receive suitable tags and extraction failures are not fabricated).
+   * Include an **indirect prompt-injection eval** where article text attempts to override the agent's instructions; verify it is treated only as content and cannot trigger unauthorized tools or external actions.
 3. **Platform Chaos & Resilience Drills (Local `mise` Tasks):**
-   * Intentionally misconfigure a deployment (bad image tag, OOMKill, missing env var) and observe Argo CD self-healing, Kyverno admission blocks, Jaeger v2 traces, and the Triage Agent's live diagnosis.
+   * Intentionally misconfigure a deployment (bad image tag, OOMKill, missing env var) and observe Argo CD self-healing, Kyverno admission blocks, and Jaeger v2 traces. Separately test article extraction failures and confirm they produce a reviewable error rather than fabricated metadata or summaries.
 
 ---
 
@@ -166,7 +177,7 @@ OrbStack allocates VM memory dynamically—set its cap to **4–5 GB** in Settin
 | Gateway API Controller | 120 MB / 200 MB | Envoy Gateway or NGINX Gateway Fabric for `score-k8s` `HTTPRoute` |
 | Trimmed Argo CD | 350 MB / 450 MB | Dex & Notifications controllers disabled |
 | Jaeger v2 All-in-One | 80 MB / 120 MB | Native OTLP trace ingest + UI (in-memory storage for local dev) |
-| Strands Agent + FastMCP Server | 180 MB / 280 MB | Lightweight Python services; cloud LLM API = 0 MB local RAM |
+| Article Review Service + Article Content MCP | 180 MB / 280 MB | Lightweight Python services; cloud LLM API = 0 MB local RAM |
 | `cert-manager` + Kratix + Kyverno *(Phase 3)* | 450 MB / 650 MB | Single-replica local configuration |
 | Redis `AgentMemory` *(Phase 3)* | 20 MB / 35 MB | Provisioned dynamically by the Kratix Promise |
 | **Total Platform Footprint (All 3 Phases)** | **~1.6 GB / ~2.3 GB** | *Comfortably fits an 8 GB Mac with ~5.5 GB left for macOS + IDE* |
