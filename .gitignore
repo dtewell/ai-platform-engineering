@@ -1,0 +1,31 @@
+# Environment & local secrets (never commit credentials to a GitOps repo)
+.env
+.env.*
+!.env.example
+*.secret.yaml
+*.secret.yml
+secrets/
+
+# Local kubeconfigs & cluster scratch files
+kubeconfig
+*.kubeconfig
+
+# Python / uv / pytest
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.swp
+*.swo
