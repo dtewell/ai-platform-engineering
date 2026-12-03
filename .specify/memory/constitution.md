@@ -1,3 +1,11 @@
+<!--
+Sync Impact Report (remove before committing)
+Version change: 2.0.0 (proposed) -> 2.0.0 (ratified)
+Modified principles: none
+Added sections: none
+Removed sections: none
+Follow-up TODOs: none
+-->
 # AI Platform Engineering Constitution
 
 ## Core Principles
@@ -64,10 +72,9 @@ specified for deployed workloads. Cloud inference avoids requiring a local model
 
 ## Governance
 
-This constitution is proposed and is not ratified until the project maintainer approves it.
-Upon approval, record the approval date as the ratification date. Once ratified, it governs
-project specifications, plans, implementation, and review. Changes to it MUST be documented
-in the constitution and reviewed and approved by the project maintainer before merging.
+This constitution was ratified by the project maintainer and governs project specifications,
+plans, implementation, and review. Changes to it MUST be documented in the constitution and
+reviewed and approved by the project maintainer before merging.
 Amendments MUST explain their impact and identify any affected contracts, tests, or migration
 work; reviewers MUST check each change for compliance or require an explicit, approved
 constitution amendment.
@@ -77,4 +84,4 @@ MINOR for new principles or materially expanded guidance, and PATCH for clarific
 other non-semantic corrections. The ratification date remains the original adoption date;
 the last-amended date changes with each amendment.
 
-**Version**: 2.0.0 (proposed) | **Ratified**: TODO(RATIFICATION_DATE): pending maintainer approval | **Last Amended**: 2026-12-03
+**Version**: 2.0.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-03
