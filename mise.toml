@@ -27,7 +27,7 @@ helm version --short
 
 echo ""
 echo "=== OrbStack / Docker Runtime ==="
-docker info --format 'Server={{.ServerVersion}} | CPUs={{.NCPU}} | Mem={{.MemTotal}}'
+docker info --format '{% raw %}Server={{.ServerVersion}} | CPUs={{.NCPU}} | Mem={{.MemTotal}}{% endraw %}'
 
 echo ""
 echo "=== Kubernetes Cluster (${KUBE_CONTEXT}) ==="

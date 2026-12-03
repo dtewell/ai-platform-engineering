@@ -1,0 +1,60 @@
+# Lean single-pod Gitea values for local GitOps on an 8 GB workstation.
+# Uses embedded SQLite + in-memory cache/session/queue (~100-150 MB RAM total).
+
+replicaCount: 1
+
+# Disable all bundled external database & cache subcharts (saves >1 GB RAM)
+postgresql:
+  enabled: false
+postgresql-ha:
+  enabled: false
+redis:
+  enabled: false
+redis-cluster:
+  enabled: false
+valkey:
+  enabled: false
+valkey-cluster:
+  enabled: false
+
+# Small PVC so SQLite DB and Git repos survive pod restarts
+persistence:
+  enabled: true
+  size: 1Gi
+
+# Explicit requests/limits (good practice before Kyverno enforces this in Phase 3)
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 300Mi
+
+gitea:
+  # Local-only dev admin account.
+  # Production pattern: set `existingSecret` instead of inline credentials.
+  admin:
+    username: gitea_admin
+    password: gitea-local-dev
+    email: admin@local.dev
+
+  # Maps directly to Gitea's app.ini sections
+  config:
+    database:
+      DB_TYPE: sqlite3
+    session:
+      PROVIDER: memory
+    cache:
+      ADAPTER: memory
+    queue:
+      TYPE: level
+    server:
+      # Keeps GitOps simple over HTTP (no SSH port-forwarding needed)
+      DISABLE_SSH: true
+    webhook:
+      # Required so Gitea can push sync webhooks to in-cluster Argo CD later
+      ALLOWED_HOST_LIST: "*.svc.cluster.local,argocd-server.argocd.svc.cluster.local"
+    service:
+      # Prevent accidental anonymous signups
+      DISABLE_REGISTRATION: true
