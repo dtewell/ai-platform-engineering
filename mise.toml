@@ -1,9 +1,8 @@
 [tools]
-# Phase 1: Local Kubernetes (OrbStack built-in K8s) & GitOps foundation
 kubectl = "latest"
 helm = "latest"
-
-# Phase 2: Spec-driven agent & Score workload pipeline (uncomment when starting Phase 2)
+pre-commit = "4.7.0"
+gitleaks = "8.30.1"
 python = "3.12"
 uv = "latest"
 "github:score-spec/score-k8s" = "latest"

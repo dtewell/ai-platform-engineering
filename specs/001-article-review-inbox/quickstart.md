@@ -16,6 +16,14 @@ that the feature already works.
 - Gitea and Argo CD bootstrapped; see `PROJECT_PLAN.md`. Deploy generated Score manifests
   through the Git-reviewed Gitea/Argo CD path, with a persistent volume for the inbox.
 
+## Local Git checks
+
+Run `mise install` and `mise exec -- pre-commit install` once per checkout. The installed
+hook scans staged changes for secrets, merge-conflict markers, and oversized new files.
+Ensure `mise` is on the PATH of the Git client, including GUI clients. To run the checks
+manually, use `mise exec -- pre-commit run --all-files`; the secret scanner still checks
+only staged changes. Hooks can be bypassed and cannot guarantee detection of every secret.
+
 ## Automated validation
 
 After implementation creates the service projects and their test dependencies, run:
